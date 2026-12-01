@@ -27,6 +27,7 @@ import 'services/device_registry.dart';
 import 'services/tuya_service.dart';
 import 'package:flutter/services.dart';
 import 'services/shadya_password_service.dart';
+import 'shadya_avatar.dart';
 
 class ShadyaAgentBridge {
   static const platform = MethodChannel('com.shadyaai.app/agent');
@@ -91,22 +92,6 @@ class ShadyaAgentBridge {
     try {
       await platform.invokeMethod('deactivateFlow');
     } catch (_) {}
-  }
-
-  // Lance une application installée directement par son nom de package
-  // (ex: "com.whatsapp"), via l'intent de lancement standard Android —
-  // plus fiable qu'un schéma d'URL personnalisé (ex: "whatsapp://"), qui
-  // n'est pas toujours défini par l'app cible pour une ouverture "à vide"
-  // sans destination précise. Retourne true si le lancement a réussi.
-  static Future<bool> lancerApplication(String packageName) async {
-    try {
-      final resultat = await platform.invokeMethod('lancerApplication', {
-        'packageName': packageName,
-      });
-      return resultat == true;
-    } catch (_) {
-      return false;
-    }
   }
 }
 
@@ -200,6 +185,7 @@ class _VoiceHomeScreenState extends State<VoiceHomeScreen> {
 
   bool _speechEnabled = false;
   bool _isListening = false;
+  bool _isSpeaking = false;
   String _recognizedText = '';
   String? _debugSecretInfo;
   bool _showDebugPanel = false;
@@ -215,15 +201,6 @@ class _VoiceHomeScreenState extends State<VoiceHomeScreen> {
   String _facebookTelephoneTemp = '';
   String _facebookAgeTemp = '';
   String _facebookGenreTemp = '';
-
-  // État du flux de création de compte WhatsApp Business en plusieurs
-  // étapes, sur le même principe que le flux Facebook mais plus court
-  // (WhatsApp ne demande qu'un nom de profil et un numéro de téléphone).
-  // null, "attente_nom", "attente_confirmation_nom",
-  // "attente_telephone", "attente_confirmation_telephone"
-  String? _whatsappEtape;
-  String _whatsappNomTemp = '';
-  String _whatsappTelephoneTemp = '';
 
   List<Contact> _contacts = [];
 
@@ -434,6 +411,19 @@ class _VoiceHomeScreenState extends State<VoiceHomeScreen> {
         maxOutputTokens: 800,
       ),
     );
+
+    _tts.setStartHandler(() {
+      if (mounted) setState(() => _isSpeaking = true);
+    });
+    _tts.setCompletionHandler(() {
+      if (mounted) setState(() => _isSpeaking = false);
+    });
+    _tts.setCancelHandler(() {
+      if (mounted) setState(() => _isSpeaking = false);
+    });
+    _tts.setErrorHandler((_) {
+      if (mounted) setState(() => _isSpeaking = false);
+    });
 
     _setup();
   }
@@ -1129,170 +1119,6 @@ class _VoiceHomeScreenState extends State<VoiceHomeScreen> {
     return false;
   }
 
-  // Gère le flux WhatsApp Business en plusieurs étapes, sur le même
-  // principe que _gererFluxFacebook mais plus court (nom + téléphone
-  // uniquement). Retourne true si le texte a été traité dans ce cadre.
-  Future<bool> _gererFluxWhatsApp(String texte) async {
-    if (_whatsappEtape == null) return false;
-
-    final texteAnnulation = texte.toLowerCase();
-    if (texteAnnulation.contains('annule') || texteAnnulation.contains('stop') || texteAnnulation.contains('recommence')) {
-      _whatsappEtape = null;
-      _whatsappNomTemp = '';
-      _whatsappTelephoneTemp = '';
-      const msg = "D'accord, j'annule.";
-      setState(() => _recognizedText = "Shadya : $msg");
-      await _speak(msg);
-      return true;
-    }
-
-    if (_whatsappEtape == 'attente_nom') {
-      final motsTexte = texte.trim().split(RegExp(r'\s+')).where((m) => m.isNotEmpty).toList();
-      if (motsTexte.isEmpty) {
-        const msg = "Je n'ai pas entendu. Répète ton nom.";
-        setState(() => _recognizedText = "Shadya : $msg");
-        await _speak(msg);
-        return true;
-      }
-
-      _whatsappNomTemp = motsTexte.map((m) => m.isEmpty ? m : m[0].toUpperCase() + m.substring(1).toLowerCase()).join(' ');
-      _whatsappEtape = 'attente_confirmation_nom';
-      final msg = "$_whatsappNomTemp, c'est correct ?";
-      setState(() => _recognizedText = "Shadya : $msg");
-      await _speak(msg);
-      return true;
-    }
-
-    if (_whatsappEtape == 'attente_confirmation_nom') {
-      if (_estConfirmationPositive(texte)) {
-        _whatsappEtape = 'attente_telephone';
-        const msg = "Dis ton numéro de téléphone.";
-        setState(() => _recognizedText = "Shadya : $msg");
-        await _speak(msg);
-        return true;
-      }
-
-      if (_estConfirmationNegative(texte)) {
-        _whatsappNomTemp = '';
-        _whatsappEtape = 'attente_nom';
-        const msg = "D'accord. Dis ton nom.";
-        setState(() => _recognizedText = "Shadya : $msg");
-        await _speak(msg);
-        return true;
-      }
-
-      const msg = "Dis oui ou non.";
-      setState(() => _recognizedText = "Shadya : $msg");
-      await _speak(msg);
-      return true;
-    }
-
-    if (_whatsappEtape == 'attente_telephone') {
-      if (_estDemandeEffacement(texte)) {
-        if (_whatsappTelephoneTemp.isNotEmpty) {
-          _whatsappTelephoneTemp = _whatsappTelephoneTemp.substring(0, _whatsappTelephoneTemp.length - 1);
-        }
-        final msg = _whatsappTelephoneTemp.isEmpty
-            ? "Effacé. Continue."
-            : "Effacé. $_whatsappTelephoneTemp. Continue.";
-        setState(() => _recognizedText = "Shadya : $msg");
-        await _speak(msg);
-        return true;
-      }
-
-      final chiffres = _extraireChiffresBruts(texte);
-      _whatsappTelephoneTemp += chiffres;
-
-      if (_whatsappTelephoneTemp.length > 15) {
-        _whatsappTelephoneTemp = _whatsappTelephoneTemp.substring(0, 15);
-      }
-
-      final finDemandee = _estFinNumero(texte);
-
-      if (!finDemandee) {
-        final msg = _whatsappTelephoneTemp.isEmpty
-            ? "Je n'ai pas entendu. Continue."
-            : "$_whatsappTelephoneTemp. Continue, ou dis terminé.";
-        setState(() => _recognizedText = "Shadya : $msg");
-        await _speak(msg);
-        return true;
-      }
-
-      if (_whatsappTelephoneTemp.length < 6) {
-        const msg = "Numéro trop court. Continue.";
-        setState(() => _recognizedText = "Shadya : $msg");
-        await _speak(msg);
-        return true;
-      }
-
-      _whatsappEtape = 'attente_confirmation_telephone';
-      final msg = "$_whatsappTelephoneTemp, c'est correct ?";
-      setState(() => _recognizedText = "Shadya : $msg");
-      await _speak(msg);
-      return true;
-    }
-
-    if (_whatsappEtape == 'attente_confirmation_telephone') {
-      if (_estConfirmationPositive(texte)) {
-        final nom = _whatsappNomTemp;
-        final telephone = _whatsappTelephoneTemp;
-        _whatsappNomTemp = '';
-        _whatsappTelephoneTemp = '';
-        _whatsappEtape = null;
-        await _finaliserFluxWhatsApp(nom, telephone);
-        return true;
-      }
-
-      if (_estConfirmationNegative(texte)) {
-        _whatsappTelephoneTemp = '';
-        _whatsappEtape = 'attente_telephone';
-        const msg = "D'accord. Redis ton numéro.";
-        setState(() => _recognizedText = "Shadya : $msg");
-        await _speak(msg);
-        return true;
-      }
-
-      const msg = "Dis oui ou non.";
-      setState(() => _recognizedText = "Shadya : $msg");
-      await _speak(msg);
-      return true;
-    }
-
-    return false;
-  }
-
-  // Termine le flux WhatsApp Business : transmet le nom et le numéro au
-  // service natif (cible "whatsapp" pour l'aiguillage correct du futur code
-  // de vérification), puis lance l'application WhatsApp Business.
-  Future<void> _finaliserFluxWhatsApp(String nom, String telephone) async {
-    setState(() => _recognizedText = "Shadya : Un instant.");
-    await _speak("Un instant.");
-
-    try {
-      await ShadyaAgentBridge.platform.invokeMethod('setUserAccountData', {
-        'firstName': nom,
-        'lastName': '',
-        'phone': telephone,
-        'password': '',
-        'age': '',
-        'gender': '',
-        'mode': 'signup',
-        'target': 'whatsapp',
-      });
-    } catch (e, stack) {
-      await _ecrireCrashLog('Erreur setUserAccountData WhatsApp: $e\n$stack');
-    }
-
-    await ShadyaAgentBridge.activerFluxAndroid();
-
-    final resultatLancement = await ShadyaAgentBridge.lancerApplication('com.whatsapp.w4b');
-    if (!resultatLancement) {
-      const msg = "WhatsApp Business ne semble pas installé.";
-      setState(() => _recognizedText = "Shadya : $msg");
-      await _speak(msg);
-    }
-  }
-
   // Termine le flux Facebook : soumet les informations du compte via le
   // service d'accessibilité natif, puis ouvre l'application Facebook.
   Future<void> _finaliserFluxFacebook(String telephone, String age, String genre) async {
@@ -1326,14 +1152,11 @@ class _VoiceHomeScreenState extends State<VoiceHomeScreen> {
     }
 
     try {
-      final resultatLancement = await ShadyaAgentBridge.lancerApplication('com.facebook.katana');
-      if (!resultatLancement) {
-        final uriFacebook = Uri.parse('fb://');
-        if (await canLaunchUrl(uriFacebook)) {
-          await launchUrl(uriFacebook, mode: LaunchMode.externalApplication);
-        } else {
-          await launchUrl(Uri.parse('https://www.facebook.com'), mode: LaunchMode.externalApplication);
-        }
+      final uriFacebook = Uri.parse('fb://');
+      if (await canLaunchUrl(uriFacebook)) {
+        await launchUrl(uriFacebook, mode: LaunchMode.externalApplication);
+      } else {
+        await launchUrl(Uri.parse('https://www.facebook.com'), mode: LaunchMode.externalApplication);
       }
     } catch (e, stack) {
       await _ecrireCrashLog('Erreur ouverture Facebook: $e\n$stack');
@@ -1368,33 +1191,6 @@ class _VoiceHomeScreenState extends State<VoiceHomeScreen> {
       return true;
     }
 
-    // Cas spécial WhatsApp Business : démarre le flux séquentiel (nom, puis
-    // téléphone), sur le même principe que Facebook. Vérifié AVANT la
-    // correspondance générique "whatsapp" plus bas, car cette dernière
-    // matcherait aussi la phrase "whatsapp business" par sous-chaîne.
-    if (texteMinuscule.contains('whatsapp business')) {
-      _whatsappEtape = 'attente_nom';
-      _whatsappTelephoneTemp = '';
-      await ShadyaAgentBridge.activerFluxAndroid();
-      await _speak("D'accord. Dis ton nom.");
-      return true;
-    }
-
-    // Correspondance nom d'app → nom de package Android, utilisée pour
-    // lancer l'application installée directement (voir
-    // ShadyaAgentBridge.lancerApplication), plutôt que de dépendre d'un
-    // schéma d'URL personnalisé (ex: "whatsapp://"). C'est ce dernier qui
-    // faisait échouer l'ouverture de WhatsApp : canLaunchUrl renvoyait false
-    // car WhatsApp n'expose pas d'intent-filter pour une ouverture "à vide"
-    // (sans numéro/destination précise) via ce schéma, provoquant un repli
-    // silencieux vers le navigateur web à la place de l'application.
-    final appsPackages = <String, String>{
-      'whatsapp': 'com.whatsapp',
-      'youtube': 'com.google.android.youtube',
-      'instagram': 'com.instagram.android',
-      'chrome': 'com.android.chrome',
-    };
-
     final appsSchemes = <String, String>{
       'whatsapp': 'whatsapp://',
       'youtube': 'https://www.youtube.com',
@@ -1405,16 +1201,9 @@ class _VoiceHomeScreenState extends State<VoiceHomeScreen> {
     for (final entry in appsSchemes.entries) {
       if (texteMinuscule.contains(entry.key)) {
         final nomApp = entry.key;
+        final uri = Uri.parse(entry.value);
 
         await _speak("J'ouvre $nomApp");
-
-        final nomPackage = appsPackages[nomApp];
-        if (nomPackage != null) {
-          final lance = await ShadyaAgentBridge.lancerApplication(nomPackage);
-          if (lance) return true;
-        }
-
-        final uri = Uri.parse(entry.value);
 
         try {
           if (await canLaunchUrl(uri)) {
@@ -1849,10 +1638,6 @@ class _VoiceHomeScreenState extends State<VoiceHomeScreen> {
     final fluxFacebookTraite = await _gererFluxFacebook(texteEntendu);
     if (fluxFacebookTraite) return;
 
-    // Priorité au flux WhatsApp Business en cours, s'il y en a un
-    final fluxWhatsAppTraite = await _gererFluxWhatsApp(texteEntendu);
-    if (fluxWhatsAppTraite) return;
-
     final appOuverte = await _essayerOuvrirApplication(texteEntendu);
     if (appOuverte) return;
 
@@ -2020,7 +1805,18 @@ class _VoiceHomeScreenState extends State<VoiceHomeScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const SizedBox(height: 32),
+              const SizedBox(height: 16),
+              ShadyaAvatar(
+                taille: 220,
+                etat: _isSpeaking
+                    ? ShadyaAvatarState.parle
+                    : (_isListening
+                        ? ShadyaAvatarState.ecoute
+                        : (_recognizedText == "Shadya réfléchit..."
+                            ? ShadyaAvatarState.reflechit
+                            : ShadyaAvatarState.repos)),
+              ),
+              const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 32),
                 child: Text(
