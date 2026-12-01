@@ -3,11 +3,16 @@ workflows:
     name: Shadya AI Android
     max_build_duration: 60
     environment:
-      flutter: stable
+      flutter: 3.35.7
       java: 17
     scripts:
       - name: Installer les dependances
         script: flutter pub get
+      - name: Utiliser Java 17
+        script: |
+          flutter config --jdk-dir=$JAVA_HOME
+          echo "JAVA_HOME=$JAVA_HOME"
+          java -version
       - name: Construire l'APK
         script: flutter build apk --release
     artifacts:
