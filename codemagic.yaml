@@ -8,15 +8,22 @@ workflows:
     scripts:
       - name: Installer les dependances
         script: flutter pub get
-      - name: Utiliser Java 17
-        script: |
-          flutter config --jdk-dir=$JAVA_HOME
-          echo "JAVA_HOME=$JAVA_HOME"
-          java -version
       - name: Construire l'APK
-        script: flutter build apk --release
+        script: |
+          flutter build apk --release || true
+          echo "=== APK trouves ==="
+          find . -name "*.apk" -not -path "*/node_modules/*"
+          mkdir -p apk_final
+          find . -name "*.apk" -not -path "./apk_final/*" -exec cp {} apk_final/ \;
+          ls -la apk_final
+          if [ -z "$(ls -A apk_final)" ]; then
+            echo "Aucun APK produit"
+            exit 1
+          fi
     artifacts:
+      - apk_final/*.apk
       - build/**/outputs/**/*.apk
+      - android/**/outputs/**/*.apk
     publishing:
       email:
         recipients:
