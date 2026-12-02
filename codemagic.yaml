@@ -9,21 +9,28 @@ workflows:
       - name: Installer les dependances
         script: flutter pub get
       - name: Construire l'APK
+        script: flutter build apk --release || true
+      - name: Signer l'APK
         script: |
-          flutter build apk --release || true
-          echo "=== APK trouves ==="
-          find . -name "*.apk" -not -path "*/node_modules/*"
           mkdir -p apk_final
-          find . -name "*.apk" -not -path "./apk_final/*" -exec cp {} apk_final/ \;
+          SRC=$(find . -name "app-release-unsigned.apk" | head -n 1)
+          if [ -z "$SRC" ]; then SRC=$(find . -name "app-release.apk" | head -n 1); fi
+          echo "APK source: $SRC"
+          if [ -z "$SRC" ]; then echo "Aucun APK"; exit 1; fi
+          BT=$(ls -d $ANDROID_SDK_ROOT/build-tools/* | sort -V | tail -n 1)
+          keytool -genkey -v -keystore shadya.jks -alias shadya \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass shadya2026 -keypass shadya2026 \
+            -dname "CN=Shadya, O=Shadya Technologie, C=TD"
+          $BT/zipalign -f -p 4 "$SRC" apk_final/aligned.apk
+          $BT/apksigner sign --ks shadya.jks --ks-key-alias shadya \
+            --ks-pass pass:shadya2026 --key-pass pass:shadya2026 \
+            --out apk_final/shadya-signe.apk apk_final/aligned.apk
+          $BT/apksigner verify apk_final/shadya-signe.apk
+          rm apk_final/aligned.apk
           ls -la apk_final
-          if [ -z "$(ls -A apk_final)" ]; then
-            echo "Aucun APK produit"
-            exit 1
-          fi
     artifacts:
-      - apk_final/*.apk
-      - build/**/outputs/**/*.apk
-      - android/**/outputs/**/*.apk
+      - apk_final/shadya-signe.apk
     publishing:
       email:
         recipients:
