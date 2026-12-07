@@ -34,7 +34,8 @@ dependencies:
   record: ^6.1.1
   background_downloader: ^9.4.4
   file_picker: ^11.0.2
-    
+  video_player: ^2.8.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -44,3 +45,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   generate: true
+  assets:
+    - assets/shadya_ai/face/
