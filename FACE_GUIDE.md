@@ -5,7 +5,7 @@ L'application joue 4 courtes vidéos en boucle et passe de l'une à l'autre en f
 Placez-les dans `assets/shadya_ai/face/`.
 
 ## Caractéristiques techniques (les 4 vidéos)
-- Format vertical 3:4, 720 x 960 px, MP4 (H.264), 24 à 30 images/s, 6 à 10 secondes, **sans son**.
+- Format vertical PLEIN ÉCRAN 9:16, 720 x 1280 px (la vidéo remplit l'écran du téléphone ; laissez le visage dans la moitié haute et de l'espace en bas pour les icônes), MP4 (H.264), 24 à 30 images/s, 6 à 10 secondes, **sans son**.
 - **Boucle parfaite** : la dernière image doit être identique à la première.
 - Même personne, même cadrage, même éclairage, même fond (bleu nuit uni) dans les 4 vidéos.
 - Tête et épaules, regard vers la caméra, aucun geste de la main. Poids : moins de 3 Mo chacune si possible.
