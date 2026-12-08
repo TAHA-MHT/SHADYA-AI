@@ -1789,5 +1789,41 @@ class _VoiceHomeScreenState extends State<VoiceHomeScreen> {
     }
   }
 
-  
+  Future<void> _guider(String message) async {
+    setState(() => _recognizedText = "Shadya : $message");
+    await _speak(message);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context)!;
+    final texte = _recognizedText;
+    final estReponse = texte.startsWith('Shadya : ');
+    final mood = _isSpeaking
+        ? ShadyaMood.parle
+        : (_isListening
+            ? ShadyaMood.ecoute
+            : (texte == 'Shadya réfléchit...' ? ShadyaMood.reflechit : ShadyaMood.repos));
+
+    return ShadyaHomeView(
+      mood: mood,
+      listening: _isListening,
+      caption: _isListening ? loc.listeningPrompt : (estReponse ? '' : (texte.isEmpty ? loc.tapToSpeak : texte)),
+      answer: estReponse ? texte.substring(9) : null,
+      onMic: _toggleListening,
+      prepLabel: _sherpaEnCours ? 'Préparation de la voix…' : null,
+      tiles: [
+        ShadyaTile(Icons.wb_sunny_outlined, 'Météo', () => _analyserEtRepondre('quelle est la météo')),
+        ShadyaTile(Icons.schedule, 'Heure', () => _analyserEtRepondre('quelle heure est-il')),
+        ShadyaTile(Icons.phone_in_talk_outlined, 'Appeler', () => _guider('Dis : appelle, puis le nom de la personne.')),
+        ShadyaTile(Icons.lightbulb_outline, 'Maison', () => _guider('Dis par exemple : allume la lumière.')),
+        ShadyaTile(Icons.timer_outlined, 'Minuteur', () => _guider('Dis par exemple : minuteur de cinq minutes.')),
+        ShadyaTile(Icons.calculate_outlined, 'Calcul', () => _guider('Dis par exemple : combien font sept fois huit.')),
+        ShadyaTile(Icons.chat_bubble_outline, 'WhatsApp', () => _analyserEtRepondre('ouvre whatsapp')),
+        ShadyaTile(Icons.play_circle_outline, 'YouTube', () => _analyserEtRepondre('ouvre youtube')),
+        ShadyaTile(Icons.search, 'Recherche', () => _guider('Dis : cherche, puis ta question.')),
+      ],
+    );
+  }
+}
   
